@@ -267,7 +267,12 @@
                 const db = await ensureIDB();
                 return new Promise((resolve, reject) => {
                     const tx = db.transaction('students', 'readwrite');
-                    tx.objectStore('students').put(student);
+                    const serializableStudent = {
+                        id: student.id,
+                        name: student.name,
+                        descriptor: Array.from(student.descriptor)
+                    };
+                    tx.objectStore('students').put(serializableStudent);
                     tx.oncomplete = () => resolve();
                     tx.onerror = () => reject(tx.error);
                 });
@@ -338,9 +343,6 @@
             'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model'
         ];
 
-        const sharedCanvas = document.createElement('canvas');
-        const sharedCtx = sharedCanvas.getContext('2d', { willReadFrequently: true });
-
         const lastScanMap = new Map();
         const SCAN_THROTTLE_MS = 0; 
 
@@ -380,19 +382,19 @@
                 }
 
                 await loadModelsWithFallback();
-                
-                faceDetectorOptions = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.4 });
+                faceDetectorOptions = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.2 });
 
                 btnFastInit.textContent = "⚙️ Warming up Neural Pipelines...";
                 updateStatus("Warming up GPU execution contexts...", "status-idle");
-                
-                sharedCanvas.width = 224; 
-                sharedCanvas.height = 224;
-                sharedCtx.fillRect(0, 0, 224, 224);
 
-                await faceapi.detectSingleFace(sharedCanvas, faceDetectorOptions)
-                               .withFaceLandmarks()
-                               .withFaceDescriptor();
+                const dummyCanvas = document.createElement('canvas');
+                dummyCanvas.width = 224;
+                dummyCanvas.height = 224;
+                const dummyCtx = dummyCanvas.getContext('2d');
+                dummyCtx.fillStyle = '#808080';
+                dummyCtx.fillRect(0, 0, 224, 224);
+
+                await faceapi.detectSingleFace(dummyCanvas, faceDetectorOptions);
 
                 btnFastInit.style.display = 'none';
                 controlsGrid.style.display = 'grid';
@@ -406,79 +408,6 @@
             }
         }
 
-        function checkImageSharpness(videoElement) {
-            const width = videoElement.videoWidth || 640;
-            const height = videoElement.videoHeight || 480;
-
-            if (sharedCanvas.width !== width || sharedCanvas.height !== height) {
-                sharedCanvas.width = width;
-                sharedCanvas.height = height;
-            }
-
-            sharedCtx.drawImage(videoElement, 0, 0, width, height);
-            const imgData = sharedCtx.getImageData(0, 0, width, height);
-            const data = imgData.data;
-
-            let sum = 0, count = 0;
-            for (let i = 0; i < data.length; i += 16) {
-                const gray = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-                sum += gray;
-                count++;
-            }
-            const mean = sum / (count || 1);
-            let variance = 0;
-            for (let i = 0; i < data.length; i += 16) {
-                const gray = 0.299 * data[i] + 0.587 * data[i+1] + 0.114 * data[i+2];
-                variance += Math.pow(gray - mean, 2);
-            }
-            return { variance: variance / (count || 1), meanBrightness: mean };
-        }
-
-        function computeCosineSimilarity(vecA, vecB) {
-            let dotProduct = 0.0, normA = 0.0, normB = 0.0;
-            for (let i = 0; i < 128; i++) {
-                dotProduct += vecA[i] * vecB[i];
-                normA += vecA[i] * vecA[i];
-                normB += vecB[i] * vecB[i];
-            }
-            return dotProduct / (Math.sqrt(normA) * Math.sqrt(normB));
-        }
-
-        function getEyeAspectRatio(eye) {
-            if (!eye || eye.length < 6) return 0;
-            const p2_p6 = Math.hypot(eye[1].x - eye[5].x, eye[1].y - eye[5].y);
-            const p3_p5 = Math.hypot(eye[2].x - eye[4].x, eye[2].y - eye[4].y);
-            const p1_p4 = Math.hypot(eye[0].x - eye[3].x, eye[0].y - eye[3].y);
-            return p1_p4 === 0 ? 0 : (p2_p6 + p3_p5) / (2.0 * p1_p4);
-        }
-
-        async function verifyLivenessAndPitch(videoEl) {
-            let samples = [];
-            for (let i = 0; i < 3; i++) {
-                const det = await faceapi.detectSingleFace(videoEl, faceDetectorOptions).withFaceLandmarks();
-                if (det) samples.push(det);
-                await new Promise(r => setTimeout(r, 100));
-            }
-            if (samples.length < 3) return false;
-
-            const eye1 = samples[0].landmarks?.getLeftEye?.();
-            const eye2 = samples[1].landmarks?.getLeftEye?.();
-            const eye3 = samples[2].landmarks?.getLeftEye?.();
-
-            if (!eye1 || !eye2 || !eye3) return false;
-
-            const ear1 = getEyeAspectRatio(eye1);
-            const ear2 = getEyeAspectRatio(eye2);
-            const ear3 = getEyeAspectRatio(eye3);
-            const earVariance = Math.abs(ear1 - ear2) + Math.abs(ear2 - ear3);
-
-            const pos0 = samples[0].detection.box;
-            const pos2 = samples[2].detection.box;
-            const motionDelta = Math.hypot(pos0.x - pos2.x, pos0.y - pos2.y);
-
-            return (earVariance > 0.015 || motionDelta > 2.0);
-        }
-
         async function registerFace() {
             if (!currentUser || isProcessing) return;
             if (!video.srcObject || video.paused) {
@@ -488,21 +417,15 @@
 
             isProcessing = true;
             btnReg.disabled = true;
-            updateStatus("Checking pose and lighting...", "status-idle");
+            updateStatus("Capturing face profile...", "status-idle");
 
             try {
-                const { variance } = checkImageSharpness(video);
-                if (variance < 80) {
-                    updateStatus("Image too blurry. Hold device steady.", "status-warning");
-                    return;
-                }
-
                 const detection = await faceapi.detectSingleFace(video, faceDetectorOptions)
                                                .withFaceLandmarks()
                                                .withFaceDescriptor();
 
                 if (!detection) {
-                    updateStatus("Face positioning error. Look straight ahead.", "status-warning");
+                    updateStatus("No face detected. Please face the camera.", "status-warning");
                     return;
                 }
 
@@ -545,23 +468,10 @@
 
             isProcessing = true;
             btnScan.disabled = true;
-            updateStatus("Analyzing live stream...", "status-idle");
+            updateStatus("Scanning face...", "status-idle");
 
             try {
-                const { variance, meanBrightness } = checkImageSharpness(video);
-                if (variance < 60) {
-                    updateStatus("Image feed blurry. Adjust position.", "status-warning");
-                    return;
-                }
-
-                let cosThreshold = 0.82; 
-                if (meanBrightness < 70) cosThreshold = 0.88;
-
-                const livePass = await verifyLivenessAndPitch(video);
-                if (!livePass) {
-                    updateStatus("Liveness verification failed. Blink or tilt head.", "status-warning");
-                    return;
-                }
+                const distanceThreshold = 0.60; 
 
                 const detection = await faceapi.detectSingleFace(video, faceDetectorOptions)
                                                .withFaceLandmarks()
@@ -574,19 +484,19 @@
 
                 const currentVector = new Float32Array(detection.descriptor);
                 let bestMatch = null;
-                let highestSimilarity = -1.0;
+                let lowestDistance = Infinity;
 
                 registeredStudents.forEach(student => {
-                    const sim = computeCosineSimilarity(currentVector, student.vectorBuffer);
-                    if (sim > highestSimilarity) {
-                        highestSimilarity = sim;
+                    const dist = faceapi.euclideanDistance(currentVector, student.vectorBuffer);
+                    if (dist < lowestDistance) {
+                        lowestDistance = dist;
                         bestMatch = student;
                     }
                 });
 
-                const confidencePct = Math.min(100, Math.max(0, Math.round(highestSimilarity * 100)));
+                const confidencePct = Math.min(100, Math.max(0, Math.round((1.0 - (lowestDistance / distanceThreshold)) * 100)));
 
-                if (highestSimilarity >= cosThreshold) {
+                if (lowestDistance <= distanceThreshold) {
                     const now = Date.now();
                     const lastScan = lastScanMap.get(bestMatch.id) || 0;
 
@@ -600,7 +510,7 @@
                     await saveAttendanceLog(bestMatch.name, confidencePct, 'Present', 'badge-present');
                 } else {
                     updateStatus("Face profile not recognized.", "status-danger");
-                    await saveAttendanceLog('Unknown', confidencePct, 'Rejected', 'badge-unknown');
+                    await saveAttendanceLog('Unknown', 0, 'Rejected', 'badge-unknown');
                 }
             } catch (err) {
                 throwRuntimeError(err, "Face Scan");
@@ -688,7 +598,7 @@
                         id: c.id,
                         name: c.name,
                         descriptor: c.descriptor,
-                        vectorBuffer: c.vectorBuffer || new Float32Array(c.descriptor)
+                        vectorBuffer: new Float32Array(c.descriptor)
                     }));
                 }
 
@@ -740,11 +650,11 @@
 
         function renderDateGroupHeader(dateStr) {
             const dateRow = document.createElement('tr');
-            dateRow.innerHTML = `
-                <td colspan="4" style="background-color: #e2e8f0; font-weight: 700; color: #0f172a; font-size: 13px; padding: 10px 12px; border-top: 2px solid var(--border-color); border-bottom: 1px solid var(--border-color);">
-                </td>
-            `;
-            dateRow.querySelector('td').textContent = `📅 ${dateStr}`;
+            const tdDate = document.createElement('td');
+            tdDate.colSpan = 4;
+            tdDate.style.cssText = "background-color: #e2e8f0; font-weight: 700; color: #0f172a; font-size: 13px; padding: 10px 12px; border-top: 2px solid var(--border-color); border-bottom: 1px solid var(--border-color);";
+            tdDate.textContent = `📅 ${dateStr}`;
+            dateRow.appendChild(tdDate);
             logTable.appendChild(dateRow);
 
             const colHeaderRow = document.createElement('tr');
@@ -768,7 +678,7 @@
             const tdConf = document.createElement('td');
             tdConf.textContent = `${confidence}%`;
             tdConf.style.fontWeight = '600';
-            tdConf.style.color = confidence >= 80 ? 'var(--success)' : 'var(--danger)';
+            tdConf.style.color = confidence >= 50 ? 'var(--success)' : 'var(--danger)';
 
             const tdTime = document.createElement('td');
             tdTime.textContent = timeStr;
