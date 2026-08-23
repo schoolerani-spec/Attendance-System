@@ -238,6 +238,12 @@
             throwRuntimeError(event.reason, "Unhandled Promise");
         });
 
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && stream) {
+                stopCamera();
+            }
+        });
+
         let idbDb = null;
         let idbInitPromise = null;
 
@@ -255,9 +261,14 @@
                 };
                 idbReq.onsuccess = (e) => {
                     idbDb = e.target.result;
+                    idbDb.onversionchange = () => { if(idbDb) idbDb.close(); idbDb = null; idbInitPromise = null; };
+                    idbDb.onblocked = () => { idbDb = null; idbInitPromise = null; };
                     resolve(idbDb);
                 };
-                idbReq.onerror = (e) => reject(e.target.error);
+                idbReq.onerror = (e) => {
+                    idbInitPromise = null;
+                    reject(e.target.error);
+                };
             });
             return idbInitPromise;
         }
@@ -334,6 +345,7 @@
         let isInitializing = false;
         let currentUser = null;
         let registeredStudents = [];
+        let isLoadingStudents = false;
         let unsubscribeLogs = null;
         let isProcessing = false;
         let faceDetectorOptions = null;
@@ -345,6 +357,13 @@
 
         const lastScanMap = new Map();
         const SCAN_THROTTLE_MS = 0; 
+
+        function formatLocalDate(d) {
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
 
         async function loadModelsWithFallback() {
             for (const url of MODEL_URLS) {
@@ -387,14 +406,27 @@
                 btnFastInit.textContent = "⚙️ Warming up Neural Pipelines...";
                 updateStatus("Warming up GPU execution contexts...", "status-idle");
 
-                const dummyCanvas = document.createElement('canvas');
+                let dummyCanvas = document.createElement('canvas');
                 dummyCanvas.width = 224;
                 dummyCanvas.height = 224;
                 const dummyCtx = dummyCanvas.getContext('2d');
                 dummyCtx.fillStyle = '#808080';
                 dummyCtx.fillRect(0, 0, 224, 224);
 
-                await faceapi.detectSingleFace(dummyCanvas, faceDetectorOptions);
+                let detection;
+                if (tf && tf.tidy) {
+                    detection = await tf.tidy(async () => {
+                        return await faceapi.detectSingleFace(dummyCanvas, faceDetectorOptions);
+                    });
+                } else {
+                    detection = await faceapi.detectSingleFace(dummyCanvas, faceDetectorOptions);
+                }
+
+                if (detection && detection.uncrop) detection.uncrop();
+                
+                dummyCanvas.width = 0;
+                dummyCanvas.height = 0;
+                dummyCanvas = null;
 
                 btnFastInit.style.display = 'none';
                 controlsGrid.style.display = 'grid';
@@ -410,7 +442,7 @@
 
         async function registerFace() {
             if (!currentUser || isProcessing) return;
-            if (!video.srcObject || video.paused) {
+            if (!stream || video.paused || video.ended || !video.videoWidth || video.videoWidth === 0) {
                 updateStatus("Please start camera first.", "status-warning");
                 return;
             }
@@ -420,22 +452,24 @@
             updateStatus("Capturing face profile...", "status-idle");
 
             try {
+                const displaySize = { width: video.videoWidth, height: video.videoHeight };
                 const detection = await faceapi.detectSingleFace(video, faceDetectorOptions)
                                                .withFaceLandmarks()
                                                .withFaceDescriptor();
 
-                if (!detection) {
+                if (!detection || !stream) {
                     updateStatus("No face detected. Please face the camera.", "status-warning");
                     return;
                 }
 
+                const resizedDetection = faceapi.resizeResults(detection, displaySize);
                 const studentName = prompt("Enter Person's Name:");
                 if (!studentName || !studentName.trim()) {
                     updateStatus("Registration cancelled.", "status-idle");
                     return;
                 }
 
-                const float32Vec = new Float32Array(detection.descriptor);
+                const float32Vec = new Float32Array(resizedDetection.descriptor);
                 const descriptorArray = Array.from(float32Vec);
                 
                 const docRef = await db.collection("users").doc(currentUser.uid).collection("students").add({
@@ -460,7 +494,7 @@
                 updateStatus("No registered profiles found.", "status-warning");
                 return;
             }
-            if (!video.srcObject || video.paused) {
+            if (!stream || video.paused || video.ended || !video.videoWidth || video.videoWidth === 0) {
                 updateStatus("Please start camera first.", "status-warning");
                 return;
             }
@@ -472,27 +506,43 @@
 
             try {
                 const distanceThreshold = 0.60; 
+                const displaySize = { width: video.videoWidth, height: video.videoHeight };
 
                 const detection = await faceapi.detectSingleFace(video, faceDetectorOptions)
                                                .withFaceLandmarks()
                                                .withFaceDescriptor();
 
-                if (!detection) {
+                if (!detection || !stream) {
                     updateStatus("No face detected.", "status-warning");
                     return;
                 }
 
-                const currentVector = new Float32Array(detection.descriptor);
+                const resizedDetection = faceapi.resizeResults(detection, displaySize);
+                const currentVector = new Float32Array(resizedDetection.descriptor);
                 let bestMatch = null;
                 let lowestDistance = Infinity;
 
-                registeredStudents.forEach(student => {
-                    const dist = faceapi.euclideanDistance(currentVector, student.vectorBuffer);
-                    if (dist < lowestDistance) {
-                        lowestDistance = dist;
-                        bestMatch = student;
-                    }
-                });
+                if (faceapi.tf && faceapi.tf.tidy) {
+                    faceapi.tf.tidy(() => {
+                        registeredStudents.forEach(student => {
+                            const targetVector = student.vectorBuffer instanceof Float32Array ? student.vectorBuffer : new Float32Array(student.descriptor);
+                            const dist = faceapi.euclideanDistance(currentVector, targetVector);
+                            if (dist < lowestDistance) {
+                                lowestDistance = dist;
+                                bestMatch = student;
+                            }
+                        });
+                    });
+                } else {
+                    registeredStudents.forEach(student => {
+                        const targetVector = student.vectorBuffer instanceof Float32Array ? student.vectorBuffer : new Float32Array(student.descriptor);
+                        const dist = faceapi.euclideanDistance(currentVector, targetVector);
+                        if (dist < lowestDistance) {
+                            lowestDistance = dist;
+                            bestMatch = student;
+                        }
+                    });
+                }
 
                 const confidencePct = Math.min(100, Math.max(0, Math.round((1.0 - (lowestDistance / distanceThreshold)) * 100)));
 
@@ -569,8 +619,12 @@
                 unsubscribeLogs = null;
             }
             stopCamera();
+            lastScanMap.clear();
+            registeredStudents = [];
+            
             auth.signOut().catch(err => throwRuntimeError(err, "Sign Out"));
             currentUser = null;
+            
             btnFastInit.style.display = 'flex';
             btnFastInit.disabled = false;
             btnFastInit.textContent = "⚡ Initialize AI Engine";
@@ -584,13 +638,19 @@
             if (user) {
                 showDashboard(user);
             } else {
+                if (unsubscribeLogs) {
+                    unsubscribeLogs();
+                    unsubscribeLogs = null;
+                }
                 dashboard.style.display = 'none';
                 authScreen.style.display = 'flex';
             }
         });
 
         async function loadStudentsFromDatabase() {
-            if (!currentUser) return;
+            if (!currentUser || isLoadingStudents) return;
+            isLoadingStudents = true;
+
             try {
                 const cached = await getStudentsFromIDB();
                 if (cached.length > 0) {
@@ -603,15 +663,18 @@
                 }
 
                 const snapshot = await db.collection("users").doc(currentUser.uid).collection("students").get();
-                registeredStudents = [];
+                const fetchedStudents = [];
                 snapshot.forEach(doc => {
                     const data = doc.data();
                     const vec = new Float32Array(data.descriptor);
-                    registeredStudents.push({ id: doc.id, name: data.name, descriptor: data.descriptor, vectorBuffer: vec });
+                    fetchedStudents.push({ id: doc.id, name: data.name, descriptor: data.descriptor, vectorBuffer: vec });
                     saveStudentToIDB({ id: doc.id, name: data.name, descriptor: data.descriptor, vectorBuffer: vec });
                 });
+                registeredStudents = fetchedStudents;
             } catch (err) {
                 throwRuntimeError(err, "Fetch Profiles");
+            } finally {
+                isLoadingStudents = false;
             }
         }
 
@@ -628,17 +691,19 @@
               .orderBy("timestamp", "desc")
               .limit(50)
               .onSnapshot(
+                  { includeMetadataChanges: true },
                   snapshot => {
                       logTable.innerHTML = "";
-                      let lastSeenDate = null;
+                      let lastSeenLocalDate = null;
 
                       snapshot.forEach(doc => {
-                          const log = doc.data();
-                          const dateStr = log.date || new Date().toLocaleDateString();
+                          const log = doc.data({ serverTimestamps: 'estimate' });
+                          const timestamp = log.timestamp ? log.timestamp.toDate() : new Date();
+                          const localDateStr = formatLocalDate(timestamp);
 
-                          if (dateStr !== lastSeenDate) {
-                              renderDateGroupHeader(dateStr);
-                              lastSeenDate = dateStr;
+                          if (localDateStr !== lastSeenLocalDate) {
+                              renderDateGroupHeader(localDateStr);
+                              lastSeenLocalDate = localDateStr;
                           }
 
                           renderLogEntry(doc.id, log.name, log.confidence ?? 0, log.time, log.statusText, log.badgeClass);
@@ -648,12 +713,12 @@
               );
         }
 
-        function renderDateGroupHeader(dateStr) {
+        function renderDateGroupHeader(localDateStr) {
             const dateRow = document.createElement('tr');
             const tdDate = document.createElement('td');
             tdDate.colSpan = 4;
             tdDate.style.cssText = "background-color: #e2e8f0; font-weight: 700; color: #0f172a; font-size: 13px; padding: 10px 12px; border-top: 2px solid var(--border-color); border-bottom: 1px solid var(--border-color);";
-            tdDate.textContent = `📅 ${dateStr}`;
+            tdDate.textContent = `📅 ${localDateStr}`;
             dateRow.appendChild(tdDate);
             logTable.appendChild(dateRow);
 
@@ -694,9 +759,10 @@
 
             const deleteBtn = document.createElement('button');
             deleteBtn.className = 'btn-log-delete';
+            deleteBtn.dataset.id = docId;
             deleteBtn.innerHTML = '&#10005;'; 
             deleteBtn.title = 'Delete this log entry';
-            deleteBtn.onclick = () => deleteSingleLog(docId);
+            deleteBtn.onclick = (e) => deleteSingleLog(e.currentTarget.dataset.id);
 
             wrapper.appendChild(span);
             wrapper.appendChild(deleteBtn);
@@ -710,7 +776,7 @@
         }
 
         async function deleteSingleLog(logId) {
-            if (!currentUser) return;
+            if (!currentUser || !logId) return;
             if (confirm("Delete this log entry?")) {
                 try {
                     await db.collection("users").doc(currentUser.uid).collection("attendance_logs").doc(logId).delete();
@@ -770,8 +836,13 @@
                 try {
                     await db.collection("users").doc(currentUser.uid).collection("students").doc(docId).delete();
                     const idb = await ensureIDB();
-                    const tx = idb.transaction('students', 'readwrite');
-                    tx.objectStore('students').delete(docId);
+                    await new Promise((resolve, reject) => {
+                        const tx = idb.transaction('students', 'readwrite');
+                        tx.objectStore('students').delete(docId);
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = () => reject(tx.error);
+                    });
+                    lastScanMap.delete(docId);
                     await refreshManageTable();
                 } catch (err) {
                     throwRuntimeError(err, "Delete Student");
@@ -808,9 +879,16 @@
                     await b2.commit();
 
                     const idb = await ensureIDB();
-                    const tx = idb.transaction('students', 'readwrite');
-                    tx.objectStore('students').clear();
+                    await new Promise((resolve, reject) => {
+                        const tx = idb.transaction('students', 'readwrite');
+                        const store = tx.objectStore('students');
+                        const clearReq = store.clear();
+                        clearReq.onsuccess = () => resolve();
+                        clearReq.onerror = () => reject(clearReq.error);
+                    });
 
+                    registeredStudents = [];
+                    lastScanMap.clear();
                     await refreshManageTable();
                 } catch (err) {
                     throwRuntimeError(err, "Clear All Data");
@@ -822,13 +900,11 @@
             if (!currentUser) return;
             try {
                 const now = new Date();
-                const dateStr = now.toLocaleDateString();
                 const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
                 await db.collection("users").doc(currentUser.uid).collection("attendance_logs").add({
                     name,
                     confidence,
-                    date: dateStr,
                     time: timeStr,
                     statusText,
                     badgeClass,
@@ -880,6 +956,9 @@
                     track.stop();
                     stream.removeTrack(track);
                 });
+                try {
+                    video.pause();
+                } catch (e) {}
                 video.srcObject = null;
                 stream = null;
             }
