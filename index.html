@@ -3,362 +3,1015 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Biometric Attendance System</title>
+    <title>AI Attendance System</title>
+    
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-app-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-auth-compat.js"></script>
+    <script src="https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore-compat.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@vladmandic/face-api/dist/face-api.js"></script>
+
     <style>
-        * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
-        body { background: #f4f6f9; color: #333; display: flex; justify-content: center; align-items: center; min-height: 100vh; }
-        .container { background: #fff; padding: 2rem; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.08); width: 100%; max-width: 900px; }
-        .grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2rem; margin-top: 1.5rem; }
-        @media (max-width: 768px) { .grid { grid-template-columns: 1fr; } }
-        .card { border: 1px solid #e1e4e8; border-radius: 8px; padding: 1.5rem; }
-        .video-container { position: relative; width: 100%; height: 260px; background: #000; border-radius: 8px; overflow: hidden; }
+        :root {
+            --primary: #4f46e5;
+            --primary-hover: #4338ca;
+            --success: #10b981;
+            --info: #0ea5e9;
+            --danger: #ef4444;
+            --bg-main: #f8fafc;
+            --card-bg: #ffffff;
+            --text-main: #0f172a;
+            --text-muted: #64748b;
+            --border-color: #e2e8f0;
+            --radius-lg: 12px;
+            --radius-md: 8px;
+            --shadow-sm: 0 1px 3px rgba(0,0,0,0.05);
+            --shadow-lg: 0 10px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        * { box-sizing: border-box; margin: 0; padding: 0; font-family: 'Inter', sans-serif; }
+        body { background-color: var(--bg-main); color: var(--text-main); height: 100vh; overflow: hidden; display: flex; flex-direction: column; }
+        
+        .global-error-banner { display: none; background: #fee2e2; color: #991b1b; padding: 10px 16px; font-size: 13px; font-weight: 600; border-bottom: 1px solid #fca5a5; flex-shrink: 0; text-align: center; }
+
+        .auth-screen { display: flex; justify-content: center; align-items: center; height: 100vh; width: 100vw; position: fixed; top: 0; left: 0; z-index: 2000; padding: 20px; background: linear-gradient(135deg, #0f172a 0%, #1e1b4b 100%); }
+        .auth-card { background: rgba(255, 255, 255, 0.95); backdrop-filter: blur(10px); padding: 36px 28px; border-radius: var(--radius-lg); width: 100%; max-width: 400px; text-align: center; box-shadow: var(--shadow-lg); }
+        .auth-card h1 { font-size: 24px; font-weight: 700; color: var(--text-main); margin-bottom: 6px; }
+        .auth-card p { font-size: 14px; color: var(--text-muted); margin-bottom: 24px; }
+        .auth-btn-group { display: flex; flex-direction: column; gap: 12px; }
+        
+        .btn-portal { width: 100%; padding: 12px 16px; border: none; border-radius: var(--radius-md); font-weight: 600; font-size: 14px; cursor: pointer; transition: all 0.2s ease; display: flex; justify-content: center; align-items: center; gap: 10px; }
+        .btn-portal-google { background: #ffffff; color: var(--text-main); border: 1px solid var(--border-color); box-shadow: var(--shadow-sm); }
+        .btn-portal-google:hover { background: #f8fafc; }
+        .btn-portal-admin { background: var(--primary); color: #fff; }
+        .btn-portal-admin:hover { background: var(--primary-hover); }
+
+        .dashboard { display: none; width: 100%; max-width: 1400px; margin: 0 auto; height: 100vh; padding: 16px; flex-direction: column; gap: 16px; }
+        .header { display: flex; justify-content: space-between; align-items: center; background: var(--card-bg); padding: 12px 20px; border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); border: 1px solid var(--border-color); flex-shrink: 0; }
+        .header h2 { font-size: 18px; font-weight: 700; color: var(--text-main); }
+        
+        .user-box { display: flex; align-items: center; gap: 12px; }
+        .user-avatar { width: 32px; height: 32px; border-radius: 50%; display: none; border: 2px solid var(--primary); }
+
+        .main-container { display: grid; grid-template-columns: 1.1fr 0.9fr; gap: 16px; flex: 1; min-height: 0; }
+        @media (max-width: 900px) { .main-container { grid-template-columns: 1fr; overflow-y: auto; } }
+        
+        .card { background: var(--card-bg); border-radius: var(--radius-lg); padding: 16px; box-shadow: var(--shadow-sm); border: 1px solid var(--border-color); display: flex; flex-direction: column; min-height: 0; }
+        .card-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px; flex-shrink: 0; }
+        .card-header h3 { font-size: 15px; font-weight: 700; color: var(--text-main); }
+        
+        .video-wrapper { position: relative; width: 100%; flex: 1; min-height: 280px; background: #0f172a; border-radius: var(--radius-md); overflow: hidden; display: flex; justify-content: center; align-items: center; border: 1px solid var(--border-color); }
         video { width: 100%; height: 100%; object-fit: cover; }
-        button { width: 100%; padding: 0.75rem; border: none; background: #0066ff; color: #fff; font-weight: 600; border-radius: 6px; cursor: pointer; margin-top: 1rem; }
-        button:disabled { background: #a0c4ff; cursor: not-allowed; }
-        input { width: 100%; padding: 0.75rem; border: 1px solid #ccc; border-radius: 6px; margin-top: 0.5rem; }
-        .log-list { max-height: 200px; overflow-y: auto; margin-top: 1rem; border-top: 1px solid #eee; }
-        .log-item { display: flex; justify-content: space-between; padding: 0.5rem 0; border-bottom: 1px solid #eee; font-size: 0.9rem; }
-        .status { padding: 0.5rem; border-radius: 4px; margin-top: 1rem; text-align: center; font-size: 0.85rem; font-weight: 600; }
-        .status.info { background: #e3f2fd; color: #0d47a1; }
-        .status.success { background: #e8f5e9; color: #1b5e20; }
-        .status.error { background: #ffebee; color: #b71c1c; }
+        
+        .controls-wrapper { margin-top: 12px; flex-shrink: 0; }
+        .btn-init-fast { width: 100%; padding: 14px; background: linear-gradient(135deg, #4f46e5 0%, #06b6d4 100%); color: #fff; font-size: 14px; font-weight: 700; border: none; border-radius: var(--radius-md); cursor: pointer; box-shadow: var(--shadow-sm); transition: all 0.2s; display: flex; justify-content: center; align-items: center; gap: 8px; }
+        .btn-init-fast:hover { opacity: 0.95; }
+        
+        .controls { display: none; grid-template-columns: repeat(2, 1fr); gap: 10px; width: 100%; }
+        button { padding: 10px 14px; border: none; border-radius: var(--radius-md); font-size: 13px; font-weight: 600; cursor: pointer; transition: all 0.2s ease; display: inline-flex; justify-content: center; align-items: center; gap: 6px; }
+        button:hover:not(:disabled) { filter: brightness(1.05); }
+        
+        .btn-start { background: var(--success); color: #fff; }
+        .btn-reg { background: var(--info); color: #fff; }
+        .btn-scan { background: var(--primary); color: #fff; }
+        .btn-stop { background: var(--danger); color: #fff; }
+        .btn-secondary { background: #f1f5f9; color: var(--text-main); border: 1px solid var(--border-color); font-size: 12px; padding: 6px 12px; }
+        .btn-danger-sm { background: #fee2e2; color: var(--danger); font-size: 12px; padding: 6px 12px; }
+        button:disabled { background: #e2e8f0 !important; color: #94a3b8 !important; cursor: not-allowed; }
+        
+        .status-box { margin-top: 10px; padding: 10px; border-radius: var(--radius-md); font-weight: 600; font-size: 13px; text-align: center; flex-shrink: 0; }
+        .status-idle { background: #f1f5f9; color: var(--text-muted); }
+        .status-success { background: #d1fae5; color: #065f46; border: 1px solid #a7f3d0; }
+        .status-warning { background: #fef3c7; color: #92400e; border: 1px solid #fde68a; }
+        .status-danger { background: #fee2e2; color: #991b1b; border: 1px solid #fca5a5; }
+
+        .table-container { flex: 1; overflow-y: auto; border: 1px solid var(--border-color); border-radius: var(--radius-md); min-height: 0; }
+        table { width: 100%; border-collapse: separate; border-spacing: 0; }
+        td { border-bottom: 1px solid var(--border-color); color: var(--text-main); text-align: left; padding: 10px 12px; font-size: 13px; vertical-align: middle; }
+        tbody tr:hover td { background: #f8fafc; }
+
+        .sub-header-cell { background: #f8fafc; color: var(--text-muted); font-weight: 700; font-size: 11px; text-transform: uppercase; letter-spacing: 0.5px; border-bottom: 1px solid var(--border-color); padding: 8px 12px; }
+        .badge { padding: 4px 8px; border-radius: 20px; font-size: 11px; font-weight: 600; display: inline-block; }
+        .badge-present { background: #d1fae5; color: #065f46; }
+        .badge-unknown { background: #fee2e2; color: #991b1b; }
+
+        .status-cell-wrapper { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .btn-log-delete { background: transparent; border: none; color: #ef4444; font-size: 14px; font-weight: bold; cursor: pointer; padding: 2px 6px; border-radius: 4px; transition: background 0.2s; line-height: 1; }
+        .btn-log-delete:hover { background: #fee2e2; color: #dc2626; }
+
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(15, 23, 42, 0.6); backdrop-filter: blur(4px); justify-content: center; align-items: center; z-index: 1000; }
+        .modal-content { background: var(--card-bg); padding: 20px; border-radius: var(--radius-lg); width: 90%; max-width: 500px; max-height: 80vh; overflow-y: auto; box-shadow: var(--shadow-lg); border: 1px solid var(--border-color); }
+        .modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; padding-bottom: 10px; border-bottom: 1px solid var(--border-color); }
+        .modal-header h3 { font-size: 16px; font-weight: 700; color: var(--text-main); }
+        .btn-close { background: transparent; border: none; font-size: 20px; font-weight: bold; cursor: pointer; color: var(--text-muted); }
+        .btn-delete { background: var(--danger); color: #fff; padding: 4px 8px; font-size: 11px; border-radius: 4px; border: none; cursor: pointer; }
+        .modal-section { margin-bottom: 16px; }
+        .modal-section h4 { font-size: 11px; font-weight: 700; margin-bottom: 8px; color: var(--text-muted); text-transform: uppercase; }
+        .danger-zone { border-top: 1px solid var(--border-color); padding-top: 14px; margin-top: 14px; }
     </style>
-    <!-- Firebase SDKs -->
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-app-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-auth-compat.js"></script>
-    <script src="https://www.gstatic.com/firebasejs/9.22.0/firebase-firestore-compat.js"></script>
-    <!-- FaceAPI.js -->
-    <script src="https://cdn.jsdelivr.net/npm/face-api.js@0.22.2/dist/face-api.min.js"></script>
 </head>
 <body>
 
-<div class="container">
-    <h2>Biometric Attendance Portal</h2>
+    <div id="global-error" class="global-error-banner"></div>
 
-    <!-- Auth Screen -->
-    <div id="authScreen">
-        <div style="max-width: 360px; margin: 2rem auto;">
-            <h3>Admin Sign In</h3>
-            <input type="email" id="authEmail" placeholder="Admin Email" value="admin@school.com">
-            <input type="password" id="authPassword" placeholder="Password" value="password123">
-            <button id="loginBtn">Sign In</button>
-            <div id="authStatus" class="status info" style="display:none;"></div>
-        </div>
-    </div>
-
-    <!-- Main Dashboard -->
-    <div id="dashboard" style="display:none;">
-        <div style="display: flex; justify-content: space-between; align-items: center;">
-            <span id="userGreeting"></span>
-            <button id="logoutBtn" style="width: auto; margin:0; padding: 0.4rem 1rem;">Sign Out</button>
-        </div>
-
-        <div class="grid">
-            <!-- Registration Column -->
-            <div class="card">
-                <h3>Register Student</h3>
-                <input type="text" id="regName" placeholder="Full Name">
-                <input type="text" id="regId" placeholder="Student ID (Unique)">
-                
-                <div class="video-container" style="margin-top: 1rem;">
-                    <video id="regVideo" autoplay muted playsinline></video>
-                </div>
-                <button id="regBtn">Capture & Register</button>
-                <div id="regStatus" class="status info" style="display:none;"></div>
-            </div>
-
-            <!-- Scanner Column -->
-            <div class="card">
-                <h3>Attendance Scanner</h3>
-                <div class="video-container">
-                    <video id="scanVideo" autoplay muted playsinline></video>
-                </div>
-                <button id="scanBtn">Scan Face</button>
-                <div id="scanStatus" class="status info" style="display:none;"></div>
-
-                <h4 style="margin-top: 1.5rem;">Recent Logs</h4>
-                <div class="log-list" id="logList"></div>
+    <div id="auth-screen" class="auth-screen">
+        <div class="auth-card">
+            <h1>AI Attendance</h1>
+            <p>Sign in to launch your session</p>
+            <div class="auth-btn-group">
+                <button class="btn-portal btn-portal-google" onclick="handleGoogleAuth()">
+                    <svg width="18" height="18" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/><path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.06H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.94l2.85-2.22.81-.63z"/><path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.06l3.66 2.84c.87-2.6 3.3-4.52 6.16-4.52z"/></svg>
+                    Sign In with Google
+                </button>
+                <button class="btn-portal btn-portal-admin" onclick="handleAdminAuth()">
+                    Sign In as Admin
+                </button>
             </div>
         </div>
     </div>
-</div>
 
-<script>
-    // --- 1. CONFIG & INITIALIZATION ---
-    const firebaseConfig = {
-        apiKey: "YOUR_API_KEY",
-        authDomain: "YOUR_PROJECT.firebaseapp.com",
-        projectId: "YOUR_PROJECT_ID",
-        storageBucket: "YOUR_PROJECT.appspot.com",
-        messagingSenderId: "YOUR_SENDER_ID",
-        appId: "YOUR_APP_ID"
-    };
+    <div id="dashboard" class="dashboard">
+        <div class="header">
+            <h2>Attendance Portal</h2>
+            <div class="user-box">
+                <img id="user-photo" class="user-avatar" src="" alt="User Avatar">
+                <span id="user-email" style="font-size: 13px; font-weight: 600; color: var(--text-main);">Not Signed In</span>
+                <button class="btn-secondary" onclick="openManageModal()">Manage Data</button>
+                <button class="btn-danger-sm" onclick="signOut()">Sign Out</button>
+            </div>
+        </div>
 
-    firebase.initializeApp(firebaseConfig);
-    const auth = firebase.auth();
-    const db = firebase.firestore();
-
-    let dbInstance = null; // IndexedDB instance
-    let unsubscribeLogs = null;
-    let registeredFaceMatchers = []; // In-memory array of LabeledFaceDescriptors
-    let faceDetectorOptions;
-
-    // --- 2. INDEXEDDB HELPERS ---
-    function initIDB() {
-        return new Promise((resolve, reject) => {
-            const request = indexedDB.open("BiometricDB", 1);
-            request.onupgradeneeded = (e) => {
-                const idb = e.target.result;
-                if (!idb.objectStoreNames.contains("students")) {
-                    idb.createObjectStore("students", { keyPath: "studentId" });
-                }
-            };
-            request.onsuccess = (e) => {
-                dbInstance = e.target.result;
-                resolve(dbInstance);
-            };
-            request.onerror = (e) => reject(e.target.error);
-        });
-    }
-
-    async function saveStudentToIDB(student) {
-        if (!dbInstance) return;
-        return new Promise((resolve, reject) => {
-            const tx = dbInstance.transaction("students", "readwrite");
-            const store = tx.objectStore("students");
-            store.put(student);
-            tx.oncomplete = () => resolve();
-            tx.onerror = (e) => reject(e.target.error);
-        });
-    }
-
-    async function getAllStudentsFromIDB() {
-        if (!dbInstance) return [];
-        return new Promise((resolve, reject) => {
-            const tx = dbInstance.transaction("students", "readonly");
-            const store = tx.objectStore("students");
-            const request = store.getAll();
-            request.onsuccess = () => resolve(request.result || []);
-            request.onerror = (e) => reject(e.target.error);
-        });
-    }
-
-    // --- 3. TIMEOUT & DETECTOR SAFEGUARDS ---
-    async function detectFaceWithTimeout(videoElement, options, timeoutMs = 5000) {
-        return Promise.race([
-            faceapi.detectSingleFace(videoElement, options).withFaceLandmarks().withFaceDescriptor(),
-            new Promise((_, reject) => setTimeout(() => reject(new Error("Face detection timed out.")), timeoutMs))
-        ]);
-    }
-
-    // --- 4. HARDWARE & STREAM MANAGEMENT ---
-    function stopStream(videoElement) {
-        if (videoElement && videoElement.srcObject) {
-            videoElement.srcObject.getTracks().forEach(track => track.stop());
-            videoElement.srcObject = null;
-        }
-    }
-
-    async function startCamera(videoElement) {
-        stopStream(videoElement);
-        try {
-            const stream = await navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } });
-            videoElement.srcObject = stream;
-        } catch (err) {
-            throw new Error("Unable to access camera: " + err.message);
-        }
-    }
-
-    // --- 5. INITIALIZE MODELS & LOCAL DATA ---
-    async function loadModelsAndData() {
-        showStatus("regStatus", "Loading facial recognition models...", "info");
-        await Promise.all([
-            faceapi.nets.tinyFaceDetector.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models'),
-            faceapi.nets.faceLandmark68Net.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models'),
-            faceapi.nets.faceRecognitionNet.loadFromUri('https://justadudewhohacks.github.io/face-api.js/models')
-        ]);
-        
-        faceDetectorOptions = new faceapi.TinyFaceDetectorOptions({ inputSize: 320, scoreThreshold: 0.5 });
-        
-        await initIDB();
-        await syncDataFromFirestore();
-        showStatus("regStatus", "Ready for operations.", "success");
-    }
-
-    async function syncDataFromFirestore() {
-        const snapshot = await db.collection("students").get();
-        registeredFaceMatchers = [];
-        
-        for (const doc of snapshot.docs) {
-            const data = doc.data();
-            const descriptor = new Float32Array(data.descriptor);
-            await saveStudentToIDB({ studentId: data.studentId, name: data.name, descriptor: Array.from(descriptor) });
-            
-            registeredFaceMatchers.push(
-                new faceapi.LabeledFaceDescriptors(data.studentId, [descriptor])
-            );
-        }
-    }
-
-    // --- 6. DOM & AUTH WORKFLOW ---
-    auth.onAuthStateChanged((user) => {
-        // Atomic cleanup of listeners
-        if (unsubscribeLogs) {
-            unsubscribeLogs();
-            unsubscribeLogs = null;
-        }
-
-        if (user) {
-            document.getElementById("authScreen").style.display = "none";
-            document.getElementById("dashboard").style.display = "block";
-            document.getElementById("userGreeting").innerText = `Admin: ${user.email}`;
-            
-            startCamera(document.getElementById("regVideo"));
-            startCamera(document.getElementById("scanVideo"));
-            
-            loadModelsAndData().catch(err => showStatus("regStatus", err.message, "error"));
-            listenToAttendanceLogs();
-        } else {
-            stopStream(document.getElementById("regVideo"));
-            stopStream(document.getElementById("scanVideo"));
-            document.getElementById("dashboard").style.display = "none";
-            document.getElementById("authScreen").style.display = "block";
-        }
-    });
-
-    document.getElementById("loginBtn").addEventListener("click", async () => {
-        const email = document.getElementById("authEmail").value;
-        const pass = document.getElementById("authPassword").value;
-        try {
-            await auth.signInWithEmailAndPassword(email, pass);
-        } catch (err) {
-            showStatus("authStatus", err.message, "error");
-        }
-    });
-
-    document.getElementById("logoutBtn").addEventListener("click", () => auth.signOut());
-
-    // --- 7. CORE BIOMETRIC OPERATIONS ---
-    document.getElementById("regBtn").addEventListener("click", async () => {
-        const name = document.getElementById("regName").value.trim();
-        const studentId = document.getElementById("regId").value.trim();
-        const video = document.getElementById("regVideo");
-
-        if (!name || !studentId) {
-            return showStatus("regStatus", "Provide both Name and Student ID.", "error");
-        }
-
-        const btn = document.getElementById("regBtn");
-        btn.disabled = true;
-        showStatus("regStatus", "Scanning face...", "info");
-
-        try {
-            const detection = await detectFaceWithTimeout(video, faceDetectorOptions, 5000);
-            if (!detection) {
-                throw new Error("No face detected. Look directly at the camera.");
-            }
-
-            const descriptorArray = Array.from(detection.descriptor);
-
-            // Firestore write
-            await db.collection("students").doc(studentId).set({
-                name: name,
-                studentId: studentId,
-                descriptor: descriptorArray,
-                createdAt: firebase.firestore.FieldValue.serverTimestamp()
-            });
-
-            // Local cache
-            await saveStudentToIDB({ studentId, name, descriptor: descriptorArray });
-            registeredFaceMatchers.push(new faceapi.LabeledFaceDescriptors(studentId, [detection.descriptor]));
-
-            showStatus("regStatus", `Successfully registered ${name}!`, "success");
-            document.getElementById("regName").value = "";
-            document.getElementById("regId").value = "";
-        } catch (err) {
-            showStatus("regStatus", err.message, "error");
-        } finally {
-            btn.disabled = false;
-        }
-    });
-
-    document.getElementById("scanBtn").addEventListener("click", async () => {
-        const video = document.getElementById("scanVideo");
-        const btn = document.getElementById("scanBtn");
-
-        if (registeredFaceMatchers.length === 0) {
-            return showStatus("scanStatus", "No registered faces available.", "error");
-        }
-
-        btn.disabled = true;
-        showStatus("scanStatus", "Verifying face...", "info");
-
-        try {
-            const detection = await detectFaceWithTimeout(video, faceDetectorOptions, 5000);
-            if (!detection) {
-                throw new Error("No face detected in frame.");
-            }
-
-            const faceMatcher = new faceapi.FaceMatcher(registeredFaceMatchers, 0.6);
-            const match = faceMatcher.findBestMatch(detection.descriptor);
-
-            if (match.label === "unknown") {
-                throw new Error("Identity match failed. Unregistered face.");
-            }
-
-            const studentId = match.label;
-            
-            // Record attendance in Firestore
-            await db.collection("attendance").add({
-                studentId: studentId,
-                timestamp: firebase.firestore.FieldValue.serverTimestamp(),
-                distance: match.distance
-            });
-
-            showStatus("scanStatus", `Attendance marked for ID: ${studentId}`, "success");
-        } catch (err) {
-            showStatus("scanStatus", err.message, "error");
-        } finally {
-            btn.disabled = false;
-        }
-    });
-
-    // --- 8. REAL-TIME LOG MONITORING ---
-    function listenToAttendanceLogs() {
-        unsubscribeLogs = db.collection("attendance")
-            .orderBy("timestamp", "desc")
-            .limit(10)
-            .onSnapshot(snapshot => {
-                const logList = document.getElementById("logList");
-                logList.innerHTML = "";
+        <div class="main-container">
+            <div class="card">
+                <div class="card-header">
+                    <h3>Camera Feed</h3>
+                </div>
+                <div class="video-wrapper">
+                    <video id="webcam" autoplay playsinline muted></video>
+                </div>
                 
-                snapshot.forEach(doc => {
-                    const log = doc.data();
-                    const date = log.timestamp ? log.timestamp.toDate().toLocaleTimeString() : "Pending...";
-                    
-                    const div = document.createElement("div");
-                    div.className = "log-item";
-                    div.innerHTML = `<span><strong>ID:</strong> ${escapeHTML(log.studentId)}</span><span>${date}</span>`;
-                    logList.appendChild(div);
+                <div class="controls-wrapper">
+                    <button id="btn-fast-init" class="btn-init-fast" onclick="initializeFastModels()">
+                        ⚡ Initialize AI Engine
+                    </button>
+
+                    <div id="controls-grid" class="controls">
+                        <button class="btn-start" id="btn-start" onclick="startCamera()">Start Camera</button>
+                        <button class="btn-scan" id="btn-scan" onclick="scanFace()" disabled>Scan Face</button>
+                        <button class="btn-reg" id="btn-reg" onclick="registerFace()" disabled>Register Face</button>
+                        <button class="btn-stop" id="btn-stop" onclick="stopCamera()" disabled>Stop</button>
+                    </div>
+                </div>
+
+                <div id="status-message" class="status-box status-idle">
+                    Initialize AI Engine to start scanning.
+                </div>
+            </div>
+
+            <div class="card">
+                <div class="card-header">
+                    <h3>Attendance Logs</h3>
+                </div>
+                <div class="table-container">
+                    <table>
+                        <tbody id="log-table-body">
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div id="manage-modal" class="modal-overlay">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h3 id="modal-title">Manage Data</h3>
+                <button class="btn-close" onclick="closeManageModal()">&times;</button>
+            </div>
+            
+            <div class="modal-section">
+                <div class="table-container" style="max-height: 200px;">
+                    <table>
+                        <thead>
+                            <tr>
+                                <td class="sub-header-cell">Name</td>
+                                <td class="sub-header-cell">Action</td>
+                            </tr>
+                        </thead>
+                        <tbody id="manage-students-table">
+                            <tr><td colspan="2" style="text-align: center; color: var(--text-muted); padding: 15px;">Loading...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="modal-section danger-zone">
+                <h4>Database Management</h4>
+                <div style="display: flex; gap: 8px;">
+                    <button class="btn-secondary" onclick="clearAttendanceLogs()">Clear Logs</button>
+                    <button class="btn-delete" onclick="clearAllData()">Wipe All Data</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const globalErrorBanner = document.getElementById('global-error');
+
+        function throwRuntimeError(err, context = "System") {
+            console.error(`[${context} Error]:`, err);
+            const msg = err?.message || String(err);
+            if (globalErrorBanner) {
+                globalErrorBanner.textContent = `⚠️ Runtime Alert (${context}): ${msg}`;
+                globalErrorBanner.style.display = 'block';
+                setTimeout(() => { globalErrorBanner.style.display = 'none'; }, 8000);
+            }
+            updateStatus(`Error: ${msg}`, "status-danger");
+        }
+
+        window.onerror = function (msg, url, lineNo, columnNo, error) {
+            throwRuntimeError(error || msg, "Unhandled");
+            return false;
+        };
+
+        window.addEventListener('unhandledrejection', function (event) {
+            throwRuntimeError(event.reason, "Unhandled Promise");
+        });
+
+        document.addEventListener('visibilitychange', () => {
+            if (document.hidden && stream) {
+                stopCamera();
+            }
+        });
+
+        let idbDb = null;
+        let idbInitPromise = null;
+
+        function ensureIDB() {
+            if (idbDb) return Promise.resolve(idbDb);
+            if (idbInitPromise) return idbInitPromise;
+
+            idbInitPromise = new Promise((resolve, reject) => {
+                const idbReq = indexedDB.open('AIAttendanceDB', 1);
+                idbReq.onupgradeneeded = (e) => {
+                    const db = e.target.result;
+                    if (!db.objectStoreNames.contains('students')) {
+                        db.createObjectStore('students', { keyPath: 'id' });
+                    }
+                };
+                idbReq.onsuccess = (e) => {
+                    idbDb = e.target.result;
+                    idbDb.onversionchange = () => { 
+                        if (idbDb) idbDb.close(); 
+                        idbDb = null; 
+                        idbInitPromise = null; 
+                    };
+                    idbDb.onblocked = () => { 
+                        idbDb = null; 
+                        idbInitPromise = null; 
+                    };
+                    resolve(idbDb);
+                };
+                idbReq.onerror = (e) => {
+                    idbInitPromise = null;
+                    reject(e.target.error || new Error("IndexedDB connection error"));
+                };
+            });
+            return idbInitPromise;
+        }
+
+        async function saveStudentToIDB(student) {
+            try {
+                const db = await ensureIDB();
+                return new Promise((resolve, reject) => {
+                    try {
+                        const tx = db.transaction('students', 'readwrite');
+                        const serializableStudent = {
+                            id: student.id,
+                            name: student.name,
+                            descriptor: Array.from(student.descriptor)
+                        };
+                        tx.oncomplete = () => resolve();
+                        tx.onerror = (e) => reject(e.target.error || tx.error);
+                        tx.onabort = (e) => reject(e.target.error || new Error("IDB Transaction Aborted"));
+                        tx.objectStore('students').put(serializableStudent);
+                    } catch (err) {
+                        reject(err);
+                    }
                 });
-            }, err => {
-                console.error("Snapshot error:", err);
-            });
-    }
+            } catch (err) {
+                throwRuntimeError(err, "IndexedDB Save");
+            }
+        }
 
-    // --- 9. UTILITIES ---
-    function showStatus(elementId, message, type) {
-        const el = document.getElementById(elementId);
-        el.innerText = message;
-        el.className = `status ${type}`;
-        el.style.display = "block";
-    }
+        async function getStudentsFromIDB() {
+            try {
+                const db = await ensureIDB();
+                return new Promise((resolve, reject) => {
+                    try {
+                        const tx = db.transaction('students', 'readonly');
+                        const req = tx.objectStore('students').getAll();
+                        req.onsuccess = () => resolve(req.result || []);
+                        req.onerror = (e) => reject(e.target.error || req.error);
+                        tx.onabort = (e) => reject(e.target.error || new Error("IDB Read Aborted"));
+                    } catch (err) {
+                        reject(err);
+                    }
+                });
+            } catch (err) {
+                throwRuntimeError(err, "IndexedDB Fetch");
+                return [];
+            }
+        }
 
-    function escapeHTML(str) {
-        return String(str).replace(/[&<>"']/g, match => ({
-            '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
-        }[match]));
-    }
-</script>
+        const firebaseConfig = {
+            apiKey: "AIzaSyACT1695I7JVKCh5zOTYKK9tLrW3XCNLEU",
+            authDomain: "attendance-app-d3fc2.firebaseapp.com",
+            projectId: "attendance-app-d3fc2",
+            storageBucket: "attendance-app-d3fc2.firebasestorage.app",
+            messagingSenderId: "850381295049",
+            appId: "1:850381295049:web:b59a8d08e872de55d72c18"
+        };
+
+        firebase.initializeApp(firebaseConfig);
+        const db = firebase.firestore();
+        const auth = firebase.auth();
+        const googleProvider = new firebase.auth.GoogleAuthProvider();
+
+        const authScreen = document.getElementById('auth-screen');
+        const dashboard = document.getElementById('dashboard');
+        const manageModal = document.getElementById('manage-modal');
+        const modalTitle = document.getElementById('modal-title');
+        const manageStudentsTable = document.getElementById('manage-students-table');
+
+        const video = document.getElementById('webcam');
+        const statusMessage = document.getElementById('status-message');
+        const logTable = document.getElementById('log-table-body');
+        const userEmail = document.getElementById('user-email');
+        const userPhoto = document.getElementById('user-photo');
+        
+        const btnFastInit = document.getElementById('btn-fast-init');
+        const controlsGrid = document.getElementById('controls-grid');
+        const btnStart = document.getElementById('btn-start');
+        const btnReg = document.getElementById('btn-reg');
+        const btnScan = document.getElementById('btn-scan');
+        const btnStop = document.getElementById('btn-stop');
+        
+        let stream = null;
+        let isStartingCamera = false;
+        let isInitializing = false;
+        let currentUser = null;
+        let registeredStudents = [];
+        let isLoadingStudents = false;
+        let unsubscribeLogs = null;
+        let isProcessing = false;
+        let faceDetectorOptions = null;
+        
+        const MODEL_URLS = [
+            'https://vladmandic.github.io/face-api/model',
+            'https://cdn.jsdelivr.net/npm/@vladmandic/face-api/model'
+        ];
+
+        const lastScanMap = new Map();
+        const SCAN_THROTTLE_MS = 0; 
+
+        function formatLocalDate(d) {
+            const year = d.getFullYear();
+            const month = String(d.getMonth() + 1).padStart(2, '0');
+            const day = String(d.getDate()).padStart(2, '0');
+            return `${year}-${month}-${day}`;
+        }
+
+        async function detectFaceWithTimeout(videoElement, options, timeoutMs = 5000) {
+            return Promise.race([
+                faceapi.detectSingleFace(videoElement, options).withFaceLandmarks().withFaceDescriptor(),
+                new Promise((_, reject) => setTimeout(() => reject(new Error("Face detection timed out.")), timeoutMs))
+            ]);
+        }
+
+        async function loadModelsWithFallback() {
+            for (const url of MODEL_URLS) {
+                try {
+                    await Promise.all([
+                        faceapi.nets.tinyFaceDetector.loadFromUri(url),
+                        faceapi.nets.faceLandmark68Net.loadFromUri(url),
+                        faceapi.nets.faceRecognitionNet.loadFromUri(url)
+                    ]);
+                    return true;
+                } catch (e) {
+                    console.warn(`Failed loading models from ${url}, resetting networks and trying next...`);
+                    try {
+                        if (faceapi.nets.tinyFaceDetector.isLoaded) faceapi.nets.tinyFaceDetector.dispose();
+                        if (faceapi.nets.faceLandmark68Net.isLoaded) faceapi.nets.faceLandmark68Net.dispose();
+                        if (faceapi.nets.faceRecognitionNet.isLoaded) faceapi.nets.faceRecognitionNet.dispose();
+                    } catch (disposeErr) {}
+                }
+            }
+            throw new Error("All CDN model endpoints failed.");
+        }
+
+        async function initializeFastModels() {
+            if (isInitializing) return;
+            isInitializing = true;
+            btnFastInit.disabled = true;
+            btnFastInit.textContent = "⌛ Initializing Hardware Engine...";
+            updateStatus("Configuring backend hardware acceleration...", "status-idle");
+
+            try {
+                const tf = faceapi.tf;
+
+                if (tf) {
+                    if (tf.engine().registryFactory['webgpu']) {
+                        await tf.setBackend('webgpu');
+                    } else if (tf.engine().registryFactory['wasm']) {
+                        await tf.setBackend('wasm');
+                    }
+                    await tf.ready();
+                }
+
+                await loadModelsWithFallback();
+                faceDetectorOptions = new faceapi.TinyFaceDetectorOptions({ inputSize: 224, scoreThreshold: 0.2 });
+
+                btnFastInit.textContent = "⚙️ Warming up Neural Pipelines...";
+                updateStatus("Warming up GPU execution contexts...", "status-idle");
+
+                let dummyCanvas = document.createElement('canvas');
+                dummyCanvas.width = 224;
+                dummyCanvas.height = 224;
+                const dummyCtx = dummyCanvas.getContext('2d');
+                dummyCtx.fillStyle = '#808080';
+                dummyCtx.fillRect(0, 0, 224, 224);
+
+                let detection = await faceapi.detectSingleFace(dummyCanvas, faceDetectorOptions);
+
+                if (detection && detection.uncrop) detection.uncrop();
+                
+                dummyCtx.clearRect(0, 0, 224, 224);
+                dummyCanvas.width = 0;
+                dummyCanvas.height = 0;
+                dummyCanvas = null;
+
+                btnFastInit.style.display = 'none';
+                controlsGrid.style.display = 'grid';
+                updateStatus("Hardware Engine active! Start camera to proceed.", "status-idle");
+            } catch (err) {
+                btnFastInit.disabled = false;
+                btnFastInit.textContent = "⚡ Initialize AI Engine";
+                throwRuntimeError(err, "Model Init");
+            } finally {
+                isInitializing = false;
+            }
+        }
+
+        async function registerFace() {
+            if (!currentUser || isProcessing) return;
+            if (!stream || video.paused || video.ended || video.readyState < 2 || !video.videoWidth) {
+                updateStatus("Please start camera and allow warm-up.", "status-warning");
+                return;
+            }
+
+            const studentName = prompt("Enter Person's Name:");
+            if (!studentName || !studentName.trim()) {
+                updateStatus("Registration cancelled.", "status-idle");
+                return;
+            }
+
+            isProcessing = true;
+            btnReg.disabled = true;
+            updateStatus("Capturing face profile...", "status-idle");
+
+            try {
+                const displaySize = { width: video.videoWidth, height: video.videoHeight };
+                const detection = await detectFaceWithTimeout(video, faceDetectorOptions, 5000);
+
+                if (!currentUser) return; 
+                if (!stream || !detection) {
+                    updateStatus("No face detected. Please face the camera.", "status-warning");
+                    return;
+                }
+
+                const resizedDetection = faceapi.resizeResults(detection, displaySize);
+                const float32Vec = new Float32Array(resizedDetection.descriptor);
+                const descriptorArray = Array.from(float32Vec);
+                
+                const docRef = await db.collection("users").doc(currentUser.uid).collection("students").add({
+                    name: studentName.trim(),
+                    descriptor: descriptorArray,
+                    createdAt: firebase.firestore.FieldValue.serverTimestamp()
+                });
+
+                if (!currentUser) return; 
+                await saveStudentToIDB({ id: docRef.id, name: studentName.trim(), descriptor: descriptorArray, vectorBuffer: float32Vec });
+                await loadStudentsFromDatabase();
+                updateStatus(`Registered successfully!`, "status-success");
+            } catch (err) {
+                throwRuntimeError(err, "Face Registration");
+            } finally {
+                isProcessing = false;
+                btnReg.disabled = false;
+            }
+        }
+
+        async function scanFace() {
+            if (!currentUser) return;
+            if (registeredStudents.length === 0) {
+                updateStatus("No registered profiles found.", "status-warning");
+                return;
+            }
+            if (!stream || video.paused || video.ended || video.readyState < 2 || !video.videoWidth) {
+                updateStatus("Please start camera and allow warm-up.", "status-warning");
+                return;
+            }
+            if (isProcessing) return;
+
+            isProcessing = true;
+            btnScan.disabled = true;
+            updateStatus("Scanning face...", "status-idle");
+
+            try {
+                const distanceThreshold = 0.60; 
+                const displaySize = { width: video.videoWidth, height: video.videoHeight };
+
+                const detection = await detectFaceWithTimeout(video, faceDetectorOptions, 5000);
+
+                if (!currentUser) return; 
+                if (!stream || !detection) {
+                    updateStatus("No face detected.", "status-warning");
+                    return;
+                }
+
+                let bestMatch = null;
+                let lowestDistance = Infinity;
+
+                faceapi.tf.tidy(() => {
+                    const resizedDetection = faceapi.resizeResults(detection, displaySize);
+                    const currentVector = new Float32Array(resizedDetection.descriptor);
+
+                    registeredStudents.forEach(student => {
+                        const targetVector = student.vectorBuffer instanceof Float32Array 
+                            ? student.vectorBuffer 
+                            : new Float32Array(student.descriptor);
+                        const dist = faceapi.euclideanDistance(currentVector, targetVector);
+                        if (dist < lowestDistance) {
+                            lowestDistance = dist;
+                            bestMatch = student;
+                        }
+                    });
+                });
+
+                const confidencePct = Math.min(100, Math.max(0, Math.round((1.0 - (lowestDistance / distanceThreshold)) * 100)));
+
+                if (lowestDistance <= distanceThreshold) {
+                    const now = Date.now();
+                    const lastScan = lastScanMap.get(bestMatch.id) || 0;
+
+                    if (SCAN_THROTTLE_MS > 0 && (now - lastScan < SCAN_THROTTLE_MS)) {
+                        updateStatus(`Already logged: ${bestMatch.name} (Throttled)`, "status-warning");
+                        return;
+                    }
+
+                    lastScanMap.set(bestMatch.id, now);
+                    updateStatus(`Match found: ${bestMatch.name} (${confidencePct}%)`, "status-success");
+                    await saveAttendanceLog(bestMatch.name, confidencePct, 'Present', 'badge-present');
+                } else {
+                    updateStatus("Face profile not recognized.", "status-danger");
+                    await saveAttendanceLog('Unknown', 0, 'Rejected', 'badge-unknown');
+                }
+            } catch (err) {
+                throwRuntimeError(err, "Face Scan");
+            } finally {
+                isProcessing = false;
+                btnScan.disabled = false;
+            }
+        }
+
+        async function handleGoogleAuth() {
+            try {
+                await auth.signInWithPopup(googleProvider);
+            } catch (error) {
+                try {
+                    await auth.signInWithRedirect(googleProvider);
+                } catch (e) {
+                    throwRuntimeError(e, "Auth Redirect");
+                }
+            }
+        }
+
+        async function handleAdminAuth() {
+            try {
+                await auth.signInAnonymously();
+            } catch (error) {
+                throwRuntimeError(error, "Admin Login");
+            }
+        }
+
+        function showDashboard(user) {
+            currentUser = user;
+            authScreen.style.display = 'none';
+            dashboard.style.display = 'flex';
+            userEmail.textContent = user.isAnonymous ? "Admin" : (user.displayName || user.email);
+            if (user.photoURL && !user.isAnonymous) {
+                userPhoto.src = user.photoURL;
+                userPhoto.style.display = 'block';
+            } else {
+                userPhoto.style.display = 'none';
+            }
+            loadStudentsFromDatabase().catch(err => throwRuntimeError(err, "DB Load"));
+            listenToAttendanceLogs();
+        }
+
+        function signOut() {
+            if (unsubscribeLogs) {
+                unsubscribeLogs();
+                unsubscribeLogs = null;
+            }
+            stopCamera();
+            lastScanMap.clear();
+            registeredStudents = [];
+            
+            auth.signOut().catch(err => throwRuntimeError(err, "Sign Out"));
+            currentUser = null;
+            
+            btnFastInit.style.display = 'flex';
+            btnFastInit.disabled = false;
+            btnFastInit.textContent = "⚡ Initialize AI Engine";
+            controlsGrid.style.display = 'none';
+            updateStatus("Initialize AI Engine to start scanning.", "status-idle");
+            dashboard.style.display = 'none';
+            authScreen.style.display = 'flex';
+        }
+
+        auth.onAuthStateChanged((user) => {
+            if (unsubscribeLogs) {
+                unsubscribeLogs();
+                unsubscribeLogs = null;
+            }
+
+            if (user) {
+                showDashboard(user);
+            } else {
+                dashboard.style.display = 'none';
+                authScreen.style.display = 'flex';
+            }
+        });
+
+        async function loadStudentsFromDatabase() {
+            if (!currentUser || isLoadingStudents) return;
+            isLoadingStudents = true;
+
+            try {
+                const cached = await getStudentsFromIDB();
+                if (cached.length > 0) {
+                    registeredStudents = cached.map(c => ({
+                        id: c.id,
+                        name: c.name,
+                        descriptor: c.descriptor,
+                        vectorBuffer: new Float32Array(c.descriptor)
+                    }));
+                }
+
+                const snapshot = await db.collection("users").doc(currentUser.uid).collection("students").get();
+                const fetchedStudents = [];
+                snapshot.forEach(doc => {
+                    const data = doc.data();
+                    const vec = new Float32Array(data.descriptor);
+                    fetchedStudents.push({ id: doc.id, name: data.name, descriptor: data.descriptor, vectorBuffer: vec });
+                    saveStudentToIDB({ id: doc.id, name: data.name, descriptor: data.descriptor, vectorBuffer: vec });
+                });
+                registeredStudents = fetchedStudents;
+            } catch (err) {
+                throwRuntimeError(err, "Fetch Profiles");
+            } finally {
+                isLoadingStudents = false;
+            }
+        }
+
+        function listenToAttendanceLogs() {
+            if (!currentUser) return;
+            if (unsubscribeLogs) {
+                unsubscribeLogs();
+                unsubscribeLogs = null;
+            }
+
+            const currentAuthUid = currentUser.uid;
+            
+            unsubscribeLogs = db.collection("users")
+              .doc(currentAuthUid)
+              .collection("attendance_logs")
+              .orderBy("timestamp", "desc")
+              .limit(50)
+              .onSnapshot(
+                  { includeMetadataChanges: true },
+                  snapshot => {
+                      const currentTable = document.getElementById('log-table-body');
+                      if (!currentTable || !currentUser || currentUser.uid !== currentAuthUid) return;
+
+                      currentTable.innerHTML = "";
+                      let lastSeenLocalDate = null;
+
+                      snapshot.forEach(doc => {
+                          const log = doc.data({ serverTimestamps: 'estimate' });
+                          const timestamp = log.timestamp ? log.timestamp.toDate() : new Date();
+                          const localDateStr = formatLocalDate(timestamp);
+
+                          if (localDateStr !== lastSeenLocalDate) {
+                              renderDateGroupHeader(localDateStr);
+                              lastSeenLocalDate = localDateStr;
+                          }
+
+                          renderLogEntry(doc.id, log.name, log.confidence ?? 0, log.time, log.statusText, log.badgeClass);
+                      });
+                  },
+                  err => throwRuntimeError(err, "Firestore Stream")
+              );
+        }
+
+        function renderDateGroupHeader(localDateStr) {
+            const currentTable = document.getElementById('log-table-body');
+            if (!currentTable) return;
+
+            const dateRow = document.createElement('tr');
+            const tdDate = document.createElement('td');
+            tdDate.colSpan = 4;
+            tdDate.style.cssText = "background-color: #e2e8f0; font-weight: 700; color: #0f172a; font-size: 13px; padding: 10px 12px; border-top: 2px solid var(--border-color); border-bottom: 1px solid var(--border-color);";
+            tdDate.textContent = `📅 ${localDateStr}`;
+            dateRow.appendChild(tdDate);
+            currentTable.appendChild(dateRow);
+
+            const colHeaderRow = document.createElement('tr');
+            colHeaderRow.innerHTML = `
+                <td class="sub-header-cell">NAME</td>
+                <td class="sub-header-cell">CONFIDENCE</td>
+                <td class="sub-header-cell">TIME</td>
+                <td class="sub-header-cell">STATUS</td>
+            `;
+            currentTable.appendChild(colHeaderRow);
+        }
+
+        function renderLogEntry(docId, name, confidence, timeStr, statusText, badgeClass) {
+            const currentTable = document.getElementById('log-table-body');
+            if (!currentTable) return;
+
+            const row = document.createElement('tr');
+            
+            const tdName = document.createElement('td');
+            const strong = document.createElement('strong');
+            strong.textContent = name;
+            tdName.appendChild(strong);
+
+            const tdConf = document.createElement('td');
+            tdConf.textContent = `${confidence}%`;
+            tdConf.style.fontWeight = '600';
+            tdConf.style.color = confidence >= 50 ? 'var(--success)' : 'var(--danger)';
+
+            const tdTime = document.createElement('td');
+            tdTime.textContent = timeStr;
+
+            const tdStatus = document.createElement('td');
+            
+            const wrapper = document.createElement('div');
+            wrapper.className = 'status-cell-wrapper';
+
+            const span = document.createElement('span');
+            span.className = `badge ${badgeClass}`;
+            span.textContent = statusText;
+
+            const deleteBtn = document.createElement('button');
+            deleteBtn.className = 'btn-log-delete';
+            deleteBtn.dataset.id = docId;
+            deleteBtn.innerHTML = '&#10005;'; 
+            deleteBtn.title = 'Delete this log entry';
+            deleteBtn.onclick = (e) => {
+                e.currentTarget.disabled = true;
+                deleteSingleLog(e.currentTarget.dataset.id);
+            };
+
+            wrapper.appendChild(span);
+            wrapper.appendChild(deleteBtn);
+            tdStatus.appendChild(wrapper);
+
+            row.appendChild(tdName);
+            row.appendChild(tdConf);
+            row.appendChild(tdTime);
+            row.appendChild(tdStatus);
+            currentTable.appendChild(row);
+        }
+
+        async function deleteSingleLog(logId) {
+            if (!currentUser || !logId) return;
+            if (confirm("Delete this log entry?")) {
+                try {
+                    await db.collection("users").doc(currentUser.uid).collection("attendance_logs").doc(logId).delete();
+                } catch (err) {
+                    throwRuntimeError(err, "Delete Log");
+                }
+            }
+        }
+
+        async function openManageModal() {
+            manageModal.style.display = 'flex';
+            await refreshManageTable();
+        }
+
+        function closeManageModal() {
+            manageModal.style.display = 'none';
+        }
+
+        async function refreshManageTable() {
+            try {
+                await loadStudentsFromDatabase();
+                const totalCount = registeredStudents.length;
+                modalTitle.textContent = `Manage Data (${totalCount} Profiles)`;
+                manageStudentsTable.innerHTML = "";
+                
+                if (totalCount === 0) {
+                    manageStudentsTable.innerHTML = `<tr><td colspan="2" style="text-align: center; color: var(--text-muted); padding: 15px;">No profiles found.</td></tr>`;
+                    return;
+                }
+
+                registeredStudents.forEach(student => {
+                    const tr = document.createElement('tr');
+                    const tdName = document.createElement('td');
+                    const strong = document.createElement('strong');
+                    strong.textContent = student.name;
+                    tdName.appendChild(strong);
+
+                    const tdAction = document.createElement('td');
+                    const btn = document.createElement('button');
+                    btn.className = 'btn-delete';
+                    btn.textContent = 'Delete';
+                    btn.onclick = () => deleteStudent(student.id, student.name);
+                    tdAction.appendChild(btn);
+
+                    tr.appendChild(tdName);
+                    tr.appendChild(tdAction);
+                    manageStudentsTable.appendChild(tr);
+                });
+            } catch (err) {
+                throwRuntimeError(err, "Modal Refresh");
+            }
+        }
+
+        async function deleteStudent(docId, name) {
+            if (!currentUser) return;
+            if (confirm(`Delete profile for "${name}"?`)) {
+                try {
+                    await db.collection("users").doc(currentUser.uid).collection("students").doc(docId).delete();
+                    const idb = await ensureIDB();
+                    await new Promise((resolve, reject) => {
+                        try {
+                            const tx = idb.transaction('students', 'readwrite');
+                            tx.oncomplete = () => resolve();
+                            tx.onerror = (e) => reject(e.target.error || tx.error);
+                            tx.onabort = (e) => reject(e.target.error || new Error("IDB Delete Aborted"));
+                            tx.objectStore('students').delete(docId);
+                        } catch (err) {
+                            reject(err);
+                        }
+                    });
+                    lastScanMap.delete(docId);
+                    await refreshManageTable();
+                } catch (err) {
+                    throwRuntimeError(err, "Delete Student");
+                }
+            }
+        }
+
+        async function deleteQueryBatch(query) {
+            const snapshot = await query.get();
+            if (snapshot.size === 0) return;
+
+            const batch = db.batch();
+            snapshot.docs.forEach(doc => batch.delete(doc.ref));
+            await batch.commit();
+
+            if (snapshot.size >= 400) {
+                await deleteQueryBatch(query);
+            }
+        }
+
+        async function clearAttendanceLogs() {
+            if (!currentUser) return;
+            if (confirm("Delete all attendance logs?")) {
+                try {
+                    const query = db.collection("users").doc(currentUser.uid).collection("attendance_logs").limit(400);
+                    await deleteQueryBatch(query);
+                } catch (err) {
+                    throwRuntimeError(err, "Clear Logs");
+                }
+            }
+        }
+
+        async function clearAllData() {
+            if (!currentUser) return;
+            if (confirm("Permanently delete ALL registered profiles and logs?")) {
+                try {
+                    const studentQuery = db.collection("users").doc(currentUser.uid).collection("students").limit(400);
+                    await deleteQueryBatch(studentQuery);
+
+                    const logQuery = db.collection("users").doc(currentUser.uid).collection("attendance_logs").limit(400);
+                    await deleteQueryBatch(logQuery);
+
+                    const idb = await ensureIDB();
+                    await new Promise((resolve, reject) => {
+                        try {
+                            const tx = idb.transaction('students', 'readwrite');
+                            tx.oncomplete = () => {
+                                registeredStudents = [];
+                                lastScanMap.clear();
+                                resolve();
+                            };
+                            tx.onerror = (e) => reject(e.target.error || tx.error);
+                            tx.onabort = (e) => reject(e.target.error || new Error("IDB Clear Aborted"));
+                            tx.objectStore('students').clear();
+                        } catch (err) {
+                            reject(err);
+                        }
+                    });
+
+                    await refreshManageTable();
+                } catch (err) {
+                    throwRuntimeError(err, "Clear All Data");
+                }
+            }
+        }
+
+        async function saveAttendanceLog(name, confidence, statusText, badgeClass) {
+            if (!currentUser) return;
+            try {
+                const now = new Date();
+                const timeStr = now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+                await db.collection("users").doc(currentUser.uid).collection("attendance_logs").add({
+                    name,
+                    confidence,
+                    time: timeStr,
+                    statusText,
+                    badgeClass,
+                    timestamp: firebase.firestore.FieldValue.serverTimestamp()
+                });
+            } catch (err) {
+                throwRuntimeError(err, "Save Log");
+            }
+        }
+
+        async function startCamera() {
+            if (isStartingCamera) return;
+            isStartingCamera = true;
+
+            try {
+                const mediaStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
+                
+                if (!isStartingCamera) {
+                    mediaStream.getTracks().forEach(track => track.stop());
+                    return;
+                }
+
+                stream = mediaStream;
+                video.srcObject = stream;
+                updateStatus("Camera active.", "status-idle");
+                btnStart.disabled = true;
+                btnScan.disabled = false;
+                btnReg.disabled = false;
+                btnStop.disabled = false;
+            } catch (err) {
+                if (err.name === "NotAllowedError") {
+                    updateStatus("Camera blocked. Please grant browser permissions.", "status-danger");
+                } else if (err.name === "NotFoundError") {
+                    updateStatus("No webcam detected on this device.", "status-danger");
+                } else if (err.name === "NotReadableError") {
+                    updateStatus("Camera in use by another app.", "status-danger");
+                } else {
+                    throwRuntimeError(err, "Camera Access");
+                }
+            } finally {
+                isStartingCamera = false;
+            }
+        }
+
+        function stopCamera() {
+            isStartingCamera = false;
+            if (stream) {
+                stream.getTracks().forEach(track => {
+                    track.stop();
+                    stream.removeTrack(track);
+                });
+                try {
+                    video.pause();
+                } catch (e) {}
+                video.srcObject = null;
+                stream = null;
+            }
+            btnStart.disabled = false;
+            btnScan.disabled = true;
+            btnReg.disabled = true;
+            btnStop.disabled = true;
+        }
+
+        function updateStatus(msg, className) {
+            statusMessage.textContent = msg;
+            statusMessage.className = `status-box ${className}`;
+        }
+    </script>
 </body>
 </html>
